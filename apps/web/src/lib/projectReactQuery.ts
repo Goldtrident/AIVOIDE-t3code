@@ -1,4 +1,8 @@
-import type { EnvironmentId, ProjectSearchEntriesResult } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProjectListEntriesResult,
+  ProjectSearchEntriesResult,
+} from "@t3tools/contracts";
 import { queryOptions } from "@tanstack/react-query";
 import { ensureEnvironmentApi } from "~/environmentApi";
 
@@ -10,11 +14,18 @@ export const projectQueryKeys = {
     query: string,
     limit: number,
   ) => ["projects", "search-entries", environmentId ?? null, cwd, query, limit] as const,
+  listEntries: (environmentId: EnvironmentId | null, cwd: string | null, parentPath?: string) =>
+    ["projects", "list-entries", environmentId ?? null, cwd, parentPath ?? null] as const,
 };
 
 const DEFAULT_SEARCH_ENTRIES_LIMIT = 80;
 const DEFAULT_SEARCH_ENTRIES_STALE_TIME = 15_000;
+const DEFAULT_LIST_ENTRIES_STALE_TIME = 15_000;
 const EMPTY_SEARCH_ENTRIES_RESULT: ProjectSearchEntriesResult = {
+  entries: [],
+  truncated: false,
+};
+const EMPTY_LIST_ENTRIES_RESULT: ProjectListEntriesResult = {
   entries: [],
   truncated: false,
 };
@@ -48,5 +59,30 @@ export function projectSearchEntriesQueryOptions(input: {
       input.query.length > 0,
     staleTime: input.staleTime ?? DEFAULT_SEARCH_ENTRIES_STALE_TIME,
     placeholderData: (previous) => previous ?? EMPTY_SEARCH_ENTRIES_RESULT,
+  });
+}
+
+export function projectListEntriesQueryOptions(input: {
+  environmentId: EnvironmentId | null;
+  cwd: string | null;
+  parentPath?: string;
+  enabled?: boolean;
+  staleTime?: number;
+}) {
+  return queryOptions({
+    queryKey: projectQueryKeys.listEntries(input.environmentId, input.cwd, input.parentPath),
+    queryFn: async () => {
+      if (!input.cwd || !input.environmentId) {
+        throw new Error("Workspace entry listing is unavailable.");
+      }
+      const api = ensureEnvironmentApi(input.environmentId);
+      return api.projects.listEntries({
+        cwd: input.cwd,
+        ...(input.parentPath ? { parentPath: input.parentPath } : {}),
+      });
+    },
+    enabled: (input.enabled ?? true) && input.environmentId !== null && input.cwd !== null,
+    staleTime: input.staleTime ?? DEFAULT_LIST_ENTRIES_STALE_TIME,
+    placeholderData: (previous) => previous ?? EMPTY_LIST_ENTRIES_RESULT,
   });
 }

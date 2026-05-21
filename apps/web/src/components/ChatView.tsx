@@ -37,6 +37,7 @@ import { truncate } from "@t3tools/shared/String";
 import { Debouncer } from "@tanstack/react-pacer";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import { useShallow } from "zustand/react/shallow";
 import { useGitStatus } from "~/lib/gitStatusState";
 import { usePrimaryEnvironmentId } from "../environments/primary";
@@ -129,6 +130,7 @@ import {
   useSavedEnvironmentRuntimeStore,
 } from "../environments/runtime";
 import { buildDraftThreadRouteParams } from "../threadRoutes";
+import { type ThreadTabTarget } from "../threadTabsStore";
 import {
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
@@ -147,6 +149,8 @@ import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
 import { MessagesTimeline } from "./chat/MessagesTimeline";
 import { ChatHeader } from "./chat/ChatHeader";
+import { CodebaseSidebar } from "./CodebaseSidebar";
+import { ThreadTabs } from "./chat/ThreadTabs";
 import { type ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import { resolveEffectiveEnvMode, resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
@@ -200,6 +204,8 @@ const EMPTY_PROPOSED_PLANS: Thread["proposedPlans"] = [];
 const EMPTY_PROVIDERS: ServerProvider[] = [];
 const EMPTY_PROVIDER_SKILLS: ServerProvider["skills"] = [];
 const EMPTY_PENDING_USER_INPUT_ANSWERS: Record<string, PendingUserInputDraftAnswer> = {};
+const CODEBASE_SIDEBAR_OPEN_KEY = "chat_codebase_sidebar_open";
+const CODEBASE_SIDEBAR_SHEET_MEDIA_QUERY = "(max-width: 1280px)";
 type EnvironmentUnavailableState = {
   readonly environmentId: EnvironmentId;
   readonly label: string;
@@ -705,6 +711,13 @@ export default function ChatView(props: ChatViewProps) {
     useState<Record<string, number>>({});
   const [planSidebarOpen, setPlanSidebarOpen] = useState(false);
   const shouldUsePlanSidebarSheet = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
+  const [codebaseSidebarOpen, setCodebaseSidebarOpen] = useLocalStorage(
+    CODEBASE_SIDEBAR_OPEN_KEY,
+    true,
+    Schema.Boolean,
+  );
+  const [codebaseSidebarSheetOpen, setCodebaseSidebarSheetOpen] = useState(false);
+  const shouldUseCodebaseSidebarSheet = useMediaQuery(CODEBASE_SIDEBAR_SHEET_MEDIA_QUERY);
   // Tracks whether the user explicitly dismissed the sidebar for the active turn.
   const planSidebarDismissedForTurnRef = useRef<string | null>(null);
   // When set, the thread-change reset effect will open the sidebar instead of closing it.
@@ -2147,6 +2160,20 @@ export default function ChatView(props: ChatViewProps) {
     planSidebarDismissedForTurnRef.current =
       activePlan?.turnId ?? sidebarProposedPlan?.turnId ?? "__dismissed__";
   }, [activePlan?.turnId, sidebarProposedPlan?.turnId]);
+  const toggleCodebaseSidebar = useCallback(() => {
+    if (shouldUseCodebaseSidebarSheet) {
+      setCodebaseSidebarSheetOpen((open) => !open);
+      return;
+    }
+    setCodebaseSidebarOpen((open) => !open);
+  }, [setCodebaseSidebarOpen, shouldUseCodebaseSidebarSheet]);
+  const closeCodebaseSidebar = useCallback(() => {
+    if (shouldUseCodebaseSidebarSheet) {
+      setCodebaseSidebarSheetOpen(false);
+      return;
+    }
+    setCodebaseSidebarOpen(false);
+  }, [setCodebaseSidebarOpen, shouldUseCodebaseSidebarSheet]);
 
   const persistThreadSettingsForNextTurn = useCallback(
     async (input: {
@@ -3490,6 +3517,25 @@ export default function ChatView(props: ChatViewProps) {
     }
     void onRevertToTurnCountRef.current(targetTurnCount);
   }, []);
+  const activeThreadEnvironmentIdForTabs = activeThread?.environmentId ?? null;
+  const activeThreadIdForTabs = activeThread?.id ?? null;
+  const activeThreadTabTarget = useMemo<ThreadTabTarget | null>(() => {
+    if (!activeThreadEnvironmentIdForTabs || !activeThreadIdForTabs) {
+      return null;
+    }
+    if (routeKind === "draft" && draftId) {
+      return { kind: "draft", draftId };
+    }
+    return {
+      kind: "server",
+      environmentId: activeThreadEnvironmentIdForTabs,
+      threadId: activeThreadIdForTabs,
+    };
+  }, [activeThreadEnvironmentIdForTabs, activeThreadIdForTabs, draftId, routeKind]);
+  const effectiveCodebaseSidebarOpen = shouldUseCodebaseSidebarSheet
+    ? codebaseSidebarSheetOpen
+    : codebaseSidebarOpen;
+  const codebaseChangedFiles = gitStatusQuery.data?.workingTree.files ?? [];
 
   // Empty state: no active thread
   if (!activeThread) {
@@ -3515,8 +3561,8 @@ export default function ChatView(props: ChatViewProps) {
           activeThreadEnvironmentId={activeThread.environmentId}
           activeThreadId={activeThread.id}
           {...(routeKind === "draft" && draftId ? { draftId } : {})}
-          activeThreadTitle={activeThread.title}
           activeProjectName={activeProject?.name}
+          activeBranchName={activeThreadBranch}
           isGitRepo={isGitRepo}
           openInCwd={gitCwd}
           activeProjectScripts={activeProject?.scripts}
@@ -3531,14 +3577,18 @@ export default function ChatView(props: ChatViewProps) {
           diffToggleShortcutLabel={diffPanelShortcutLabel}
           gitCwd={gitCwd}
           diffOpen={diffOpen}
+          codebaseOpen={effectiveCodebaseSidebarOpen}
           onRunProjectScript={runProjectScript}
           onAddProjectScript={saveProjectScript}
           onUpdateProjectScript={updateProjectScript}
           onDeleteProjectScript={deleteProjectScript}
           onToggleTerminal={toggleTerminalVisibility}
           onToggleDiff={onToggleDiff}
+          onToggleCodebase={toggleCodebaseSidebar}
         />
       </header>
+
+      {activeThreadTabTarget ? <ThreadTabs activeTarget={activeThreadTabTarget} /> : null}
 
       {/* Error banner */}
       <ProviderStatusBanner status={activeProviderStatus} />
@@ -3736,6 +3786,17 @@ export default function ChatView(props: ChatViewProps) {
             onClose={closePlanSidebar}
           />
         ) : null}
+        {codebaseSidebarOpen && !shouldUseCodebaseSidebarSheet ? (
+          <CodebaseSidebar
+            environmentId={activeThread.environmentId}
+            cwd={gitCwd}
+            projectName={activeProject?.name ?? null}
+            changedFiles={codebaseChangedFiles}
+            resolvedTheme={resolvedTheme}
+            mode="sidebar"
+            onClose={closeCodebaseSidebar}
+          />
+        ) : null}
       </div>
       {/* end horizontal flex container */}
 
@@ -3768,6 +3829,19 @@ export default function ChatView(props: ChatViewProps) {
             timestampFormat={timestampFormat}
             mode="sheet"
             onClose={closePlanSidebar}
+          />
+        </RightPanelSheet>
+      ) : null}
+      {shouldUseCodebaseSidebarSheet ? (
+        <RightPanelSheet open={codebaseSidebarSheetOpen} onClose={closeCodebaseSidebar}>
+          <CodebaseSidebar
+            environmentId={activeThread.environmentId}
+            cwd={gitCwd}
+            projectName={activeProject?.name ?? null}
+            changedFiles={codebaseChangedFiles}
+            resolvedTheme={resolvedTheme}
+            mode="sheet"
+            onClose={closeCodebaseSidebar}
           />
         </RightPanelSheet>
       ) : null}
