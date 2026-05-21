@@ -1,0 +1,7 @@
+{
+  "scripts": {
+    "setup": "export BUN_INSTALL=\"$HOME/.bun\"\nexport PATH=\"$BUN_INSTALL/bin:$PATH\"\nbun install --frozen-lockfile",
+    "run": "export BUN_INSTALL=\"$HOME/.bun\"\nexport PATH=\"$BUN_INSTALL/bin:$PATH\"\nexport T3CODE_DEV_INSTANCE=\"${CONDUCTOR_WORKSPACE_NAME:-conductor}\"\nexport T3CODE_HOME=\"$CONDUCTOR_WORKSPACE_PATH/.t3\"\nbun run dev"
+  },
+  "runScriptMode": "concurrent"
+}
