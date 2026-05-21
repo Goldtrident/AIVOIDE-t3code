@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Nasalization";
+  font-display: swap;
+  font-style: normal;
+  font-weight: 400;
+  src: url("/fonts/Nasalization-Rg.otf") format("opentype");
+}
+
 @custom-variant dark (&:is(.dark, .dark *));
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
 @custom-variant wco (&:is(.wco, .wco *));
@@ -192,6 +200,18 @@ body::after {
 pre,
 code {
   font-family: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+}
+
+.sidebar-aivo-wordmark {
+  font-family:
+    "Nasalization",
+    "DM Sans",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  letter-spacing: 0.12em;
 }
 
 /* Window drag region (frameless titlebar) */

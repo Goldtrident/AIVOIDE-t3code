@@ -50,6 +50,7 @@ const rpcClientMock = {
     ),
   },
   projects: {
+    listEntries: vi.fn(),
     searchEntries: vi.fn(),
     writeFile: vi.fn(),
   },

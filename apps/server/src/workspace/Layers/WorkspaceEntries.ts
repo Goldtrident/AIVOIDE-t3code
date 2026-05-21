@@ -88,6 +88,12 @@ function basenameOf(input: string): string {
   return input.slice(separatorIndex + 1);
 }
 
+function normalizeEntryPath(input: string): string {
+  return toPosixPath(input)
+    .replace(/^\.?\//, "")
+    .replace(/\/+$/, "");
+}
+
 function toSearchableWorkspaceEntry(entry: ProjectEntry): SearchableWorkspaceEntry {
   const normalizedPath = entry.path.toLowerCase();
   return {
@@ -510,9 +516,31 @@ export const makeWorkspaceEntries = Effect.gen(function* () {
     },
   );
 
+  const listEntries: WorkspaceEntriesShape["listEntries"] = Effect.fn(
+    "WorkspaceEntries.listEntries",
+  )(function* (input) {
+    const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
+    const parentPath = input.parentPath ? normalizeEntryPath(input.parentPath) : undefined;
+
+    return yield* Cache.get(workspaceIndexCache, normalizedCwd).pipe(
+      Effect.map((index) => ({
+        entries: index.entries
+          .filter((entry) => entry.parentPath === parentPath)
+          .toSorted((left, right) => {
+            if (left.kind !== right.kind) {
+              return left.kind === "directory" ? -1 : 1;
+            }
+            return basenameOf(left.path).localeCompare(basenameOf(right.path));
+          }),
+        truncated: index.truncated,
+      })),
+    );
+  });
+
   return {
     browse,
     invalidate,
+    listEntries,
     search,
   } satisfies WorkspaceEntriesShape;
 });

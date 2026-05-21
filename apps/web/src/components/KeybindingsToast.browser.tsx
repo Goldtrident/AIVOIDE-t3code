@@ -273,6 +273,9 @@ function resolveWsRpc(tag: string): unknown {
   if (tag === WS_METHODS.projectsSearchEntries) {
     return { entries: [], truncated: false };
   }
+  if (tag === WS_METHODS.projectsListEntries) {
+    return { entries: [], truncated: false };
+  }
   return {};
 }
 
