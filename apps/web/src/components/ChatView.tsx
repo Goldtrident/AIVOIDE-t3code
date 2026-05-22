@@ -35,7 +35,15 @@ import {
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { truncate } from "@t3tools/shared/String";
 import { Debouncer } from "@tanstack/react-pacer";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useShallow } from "zustand/react/shallow";
@@ -205,12 +213,45 @@ const EMPTY_PROVIDERS: ServerProvider[] = [];
 const EMPTY_PROVIDER_SKILLS: ServerProvider["skills"] = [];
 const EMPTY_PENDING_USER_INPUT_ANSWERS: Record<string, PendingUserInputDraftAnswer> = {};
 const CODEBASE_SIDEBAR_OPEN_KEY = "chat_codebase_sidebar_open";
+const WORKSPACE_SIDEBAR_WIDTH_STORAGE_KEY = "chat_workspace_sidebar_width";
+const WORKSPACE_SIDEBAR_DEFAULT_WIDTH = 24 * 16;
+const WORKSPACE_SIDEBAR_MIN_WIDTH = 20 * 16;
+const WORKSPACE_MAIN_CONTENT_MIN_WIDTH = 40 * 16;
 const CODEBASE_SIDEBAR_SHEET_MEDIA_QUERY = "(max-width: 1280px)";
 type EnvironmentUnavailableState = {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly connectionState: "connecting" | "disconnected" | "error";
 };
+
+function clampWorkspaceSidebarWidth(input: {
+  nextWidth: number;
+  row: HTMLDivElement | null;
+  mainContent: HTMLDivElement | null;
+  workspaceSidebar: HTMLDivElement | null;
+}): number {
+  const fallbackWidth = Math.max(WORKSPACE_SIDEBAR_MIN_WIDTH, Math.round(input.nextWidth));
+  if (!input.row || !input.mainContent) {
+    return fallbackWidth;
+  }
+
+  let siblingSidebarWidth = 0;
+  for (const child of Array.from(input.row.children)) {
+    if (child === input.mainContent || child === input.workspaceSidebar) {
+      continue;
+    }
+    if (!(child instanceof HTMLElement)) {
+      continue;
+    }
+    siblingSidebarWidth += child.getBoundingClientRect().width;
+  }
+
+  const maxWidth = Math.max(
+    WORKSPACE_SIDEBAR_MIN_WIDTH,
+    Math.floor(input.row.clientWidth - siblingSidebarWidth - WORKSPACE_MAIN_CONTENT_MIN_WIDTH),
+  );
+  return Math.max(WORKSPACE_SIDEBAR_MIN_WIDTH, Math.min(Math.round(input.nextWidth), maxWidth));
+}
 
 type ThreadPlanCatalogEntry = Pick<Thread, "id" | "proposedPlans">;
 
@@ -437,6 +478,7 @@ function useLocalDispatchState(input: {
 interface PersistentThreadTerminalDrawerProps {
   threadRef: { environmentId: EnvironmentId; threadId: ThreadId };
   threadId: ThreadId;
+  layout?: "drawer" | "sidebar";
   visible: boolean;
   launchContext: PersistentTerminalLaunchContext | null;
   focusRequestId: number;
@@ -450,6 +492,7 @@ interface PersistentThreadTerminalDrawerProps {
 const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDrawer({
   threadRef,
   threadId,
+  layout = "drawer",
   visible,
   launchContext,
   focusRequestId,
@@ -588,6 +631,7 @@ const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDra
         cwd={cwd}
         worktreePath={effectiveWorktreePath}
         runtimeEnv={runtimeEnv}
+        layout={layout}
         visible={visible}
         height={terminalState.terminalHeight}
         terminalIds={terminalState.terminalIds}
@@ -716,6 +760,11 @@ export default function ChatView(props: ChatViewProps) {
     true,
     Schema.Boolean,
   );
+  const [workspaceSidebarWidth, setWorkspaceSidebarWidth] = useLocalStorage(
+    WORKSPACE_SIDEBAR_WIDTH_STORAGE_KEY,
+    WORKSPACE_SIDEBAR_DEFAULT_WIDTH,
+    Schema.Finite,
+  );
   const [codebaseSidebarSheetOpen, setCodebaseSidebarSheetOpen] = useState(false);
   const shouldUseCodebaseSidebarSheet = useMediaQuery(CODEBASE_SIDEBAR_SHEET_MEDIA_QUERY);
   // Tracks whether the user explicitly dismissed the sidebar for the active turn.
@@ -735,11 +784,27 @@ export default function ChatView(props: ChatViewProps) {
   const [pendingServerThreadEnvMode, setPendingServerThreadEnvMode] =
     useState<DraftThreadEnvMode | null>(null);
   const [pendingServerThreadBranch, setPendingServerThreadBranch] = useState<string | null>();
+  const workspaceSidebarRowRef = useRef<HTMLDivElement | null>(null);
+  const chatColumnRef = useRef<HTMLDivElement | null>(null);
+  const workspaceSidebarRef = useRef<HTMLDivElement | null>(null);
+  const workspaceSidebarWidthRef = useRef(workspaceSidebarWidth);
+  const workspaceSidebarResizeStateRef = useRef<{
+    pointerId: number;
+    rail: HTMLButtonElement;
+    startX: number;
+    startWidth: number;
+    width: number;
+    pendingWidth: number;
+    rafId: number | null;
+  } | null>(null);
   const [lastInvokedScriptByProjectId, setLastInvokedScriptByProjectId] = useLocalStorage(
     LAST_INVOKED_SCRIPT_BY_PROJECT_KEY,
     {},
     LastInvokedScriptByProjectSchema,
   );
+  useEffect(() => {
+    workspaceSidebarWidthRef.current = workspaceSidebarWidth;
+  }, [workspaceSidebarWidth]);
   const legendListRef = useRef<LegendListRef | null>(null);
   const isAtEndRef = useRef(true);
   const attachmentPreviewHandoffByMessageIdRef = useRef<Record<string, string[]>>({});
@@ -1691,10 +1756,6 @@ export default function ChatView(props: ChatViewProps) {
     }),
     [terminalState.terminalOpen],
   );
-  const terminalToggleShortcutLabel = useMemo(
-    () => shortcutLabelForCommand(keybindings, "terminal.toggle"),
-    [keybindings],
-  );
   const splitTerminalShortcutLabel = useMemo(
     () => shortcutLabelForCommand(keybindings, "terminal.split", terminalShortcutLabelOptions),
     [keybindings, terminalShortcutLabelOptions],
@@ -1810,10 +1871,182 @@ export default function ChatView(props: ChatViewProps) {
     },
     [activeThreadRef, storeSetTerminalOpen],
   );
+  const setWorkspaceSidebarPanelOpen = useCallback(
+    (open: boolean) => {
+      if (shouldUseCodebaseSidebarSheet) {
+        setCodebaseSidebarSheetOpen(open);
+        return;
+      }
+      setCodebaseSidebarOpen(open);
+    },
+    [setCodebaseSidebarOpen, shouldUseCodebaseSidebarSheet],
+  );
   const toggleTerminalVisibility = useCallback(() => {
     if (!activeThreadRef) return;
-    setTerminalOpen(!terminalState.terminalOpen);
-  }, [activeThreadRef, setTerminalOpen, terminalState.terminalOpen]);
+    const nextOpen = !terminalState.terminalOpen;
+    setTerminalOpen(nextOpen);
+    setWorkspaceSidebarPanelOpen(nextOpen);
+  }, [activeThreadRef, setTerminalOpen, setWorkspaceSidebarPanelOpen, terminalState.terminalOpen]);
+  const toggleWorkspaceSidebar = useCallback(() => {
+    const currentOpen = shouldUseCodebaseSidebarSheet
+      ? codebaseSidebarSheetOpen
+      : codebaseSidebarOpen;
+    const nextOpen = !currentOpen;
+    setWorkspaceSidebarPanelOpen(nextOpen);
+    setTerminalOpen(nextOpen);
+    if (nextOpen) {
+      setTerminalFocusRequestId((value) => value + 1);
+    }
+  }, [
+    codebaseSidebarOpen,
+    codebaseSidebarSheetOpen,
+    setTerminalOpen,
+    setWorkspaceSidebarPanelOpen,
+    shouldUseCodebaseSidebarSheet,
+  ]);
+  const closeWorkspaceSidebar = useCallback(() => {
+    setWorkspaceSidebarPanelOpen(false);
+    setTerminalOpen(false);
+  }, [setTerminalOpen, setWorkspaceSidebarPanelOpen]);
+  const clampNextWorkspaceSidebarWidth = useCallback(
+    (nextWidth: number) =>
+      clampWorkspaceSidebarWidth({
+        nextWidth,
+        row: workspaceSidebarRowRef.current,
+        mainContent: chatColumnRef.current,
+        workspaceSidebar: workspaceSidebarRef.current,
+      }),
+    [],
+  );
+  const stopWorkspaceSidebarResize = useCallback(
+    (pointerId: number) => {
+      const resizeState = workspaceSidebarResizeStateRef.current;
+      if (!resizeState) {
+        return;
+      }
+      if (resizeState.rafId !== null) {
+        window.cancelAnimationFrame(resizeState.rafId);
+      }
+      if (resizeState.rail.hasPointerCapture(pointerId)) {
+        resizeState.rail.releasePointerCapture(pointerId);
+      }
+      document.body.style.removeProperty("cursor");
+      document.body.style.removeProperty("user-select");
+      workspaceSidebarResizeStateRef.current = null;
+      workspaceSidebarWidthRef.current = resizeState.width;
+      setWorkspaceSidebarWidth(resizeState.width);
+    },
+    [setWorkspaceSidebarWidth],
+  );
+  const handleWorkspaceSidebarResizePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLButtonElement>) => {
+      if (shouldUseCodebaseSidebarSheet || !codebaseSidebarOpen || event.button !== 0) {
+        return;
+      }
+      const startWidth = clampNextWorkspaceSidebarWidth(workspaceSidebarWidthRef.current);
+      event.preventDefault();
+      event.stopPropagation();
+      workspaceSidebarResizeStateRef.current = {
+        pointerId: event.pointerId,
+        rail: event.currentTarget,
+        startX: event.clientX,
+        startWidth,
+        width: startWidth,
+        pendingWidth: startWidth,
+        rafId: null,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+    },
+    [clampNextWorkspaceSidebarWidth, codebaseSidebarOpen, shouldUseCodebaseSidebarSheet],
+  );
+  const handleWorkspaceSidebarResizePointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLButtonElement>) => {
+      const resizeState = workspaceSidebarResizeStateRef.current;
+      if (!resizeState || resizeState.pointerId !== event.pointerId) {
+        return;
+      }
+      event.preventDefault();
+      resizeState.pendingWidth = clampNextWorkspaceSidebarWidth(
+        resizeState.startWidth + (resizeState.startX - event.clientX),
+      );
+      if (resizeState.rafId !== null) {
+        return;
+      }
+      resizeState.rafId = window.requestAnimationFrame(() => {
+        const activeResizeState = workspaceSidebarResizeStateRef.current;
+        if (!activeResizeState || !workspaceSidebarRef.current) {
+          return;
+        }
+        activeResizeState.rafId = null;
+        workspaceSidebarWidthRef.current = activeResizeState.pendingWidth;
+        workspaceSidebarRef.current.style.width = `${activeResizeState.pendingWidth}px`;
+        activeResizeState.width = activeResizeState.pendingWidth;
+      });
+    },
+    [clampNextWorkspaceSidebarWidth],
+  );
+  const handleWorkspaceSidebarResizePointerEnd = useCallback(
+    (event: ReactPointerEvent<HTMLButtonElement>) => {
+      const resizeState = workspaceSidebarResizeStateRef.current;
+      if (!resizeState || resizeState.pointerId !== event.pointerId) {
+        return;
+      }
+      event.preventDefault();
+      stopWorkspaceSidebarResize(event.pointerId);
+    },
+    [stopWorkspaceSidebarResize],
+  );
+  useEffect(() => {
+    if (shouldUseCodebaseSidebarSheet || !codebaseSidebarOpen) {
+      return;
+    }
+    const clampedWidth = clampNextWorkspaceSidebarWidth(workspaceSidebarWidthRef.current);
+    if (clampedWidth === workspaceSidebarWidthRef.current) {
+      return;
+    }
+    workspaceSidebarWidthRef.current = clampedWidth;
+    setWorkspaceSidebarWidth(clampedWidth);
+  }, [
+    clampNextWorkspaceSidebarWidth,
+    codebaseSidebarOpen,
+    planSidebarOpen,
+    setWorkspaceSidebarWidth,
+    shouldUseCodebaseSidebarSheet,
+  ]);
+  useEffect(() => {
+    if (shouldUseCodebaseSidebarSheet || !codebaseSidebarOpen) {
+      return;
+    }
+    const onWindowResize = () => {
+      const clampedWidth = clampNextWorkspaceSidebarWidth(workspaceSidebarWidthRef.current);
+      if (clampedWidth === workspaceSidebarWidthRef.current) {
+        return;
+      }
+      workspaceSidebarWidthRef.current = clampedWidth;
+      setWorkspaceSidebarWidth(clampedWidth);
+    };
+    window.addEventListener("resize", onWindowResize);
+    return () => {
+      window.removeEventListener("resize", onWindowResize);
+    };
+  }, [
+    clampNextWorkspaceSidebarWidth,
+    codebaseSidebarOpen,
+    setWorkspaceSidebarWidth,
+    shouldUseCodebaseSidebarSheet,
+  ]);
+  useEffect(() => {
+    return () => {
+      const resizeState = workspaceSidebarResizeStateRef.current;
+      if (resizeState && resizeState.rafId !== null) {
+        window.cancelAnimationFrame(resizeState.rafId);
+      }
+      document.body.style.removeProperty("cursor");
+      document.body.style.removeProperty("user-select");
+    };
+  }, []);
   const splitTerminal = useCallback(() => {
     if (!activeThreadRef || hasReachedSplitLimit) return;
     const terminalId = `terminal-${randomUUID()}`;
@@ -1902,6 +2135,7 @@ export default function ChatView(props: ChatViewProps) {
         worktreePath: targetWorktreePath,
       });
       setTerminalOpen(true);
+      setWorkspaceSidebarPanelOpen(true);
       if (!activeThreadRef) {
         return;
       }
@@ -1958,6 +2192,7 @@ export default function ChatView(props: ChatViewProps) {
       activeThreadRef,
       gitCwd,
       setTerminalOpen,
+      setWorkspaceSidebarPanelOpen,
       setThreadError,
       storeNewTerminal,
       storeSetActiveTerminal,
@@ -2160,21 +2395,6 @@ export default function ChatView(props: ChatViewProps) {
     planSidebarDismissedForTurnRef.current =
       activePlan?.turnId ?? sidebarProposedPlan?.turnId ?? "__dismissed__";
   }, [activePlan?.turnId, sidebarProposedPlan?.turnId]);
-  const toggleCodebaseSidebar = useCallback(() => {
-    if (shouldUseCodebaseSidebarSheet) {
-      setCodebaseSidebarSheetOpen((open) => !open);
-      return;
-    }
-    setCodebaseSidebarOpen((open) => !open);
-  }, [setCodebaseSidebarOpen, shouldUseCodebaseSidebarSheet]);
-  const closeCodebaseSidebar = useCallback(() => {
-    if (shouldUseCodebaseSidebarSheet) {
-      setCodebaseSidebarSheetOpen(false);
-      return;
-    }
-    setCodebaseSidebarOpen(false);
-  }, [setCodebaseSidebarOpen, shouldUseCodebaseSidebarSheet]);
-
   const persistThreadSettingsForNextTurn = useCallback(
     async (input: {
       threadId: ThreadId;
@@ -2514,6 +2734,7 @@ export default function ChatView(props: ChatViewProps) {
         event.stopPropagation();
         if (!terminalState.terminalOpen) {
           setTerminalOpen(true);
+          setWorkspaceSidebarPanelOpen(true);
         }
         splitTerminal();
         return;
@@ -2532,6 +2753,7 @@ export default function ChatView(props: ChatViewProps) {
         event.stopPropagation();
         if (!terminalState.terminalOpen) {
           setTerminalOpen(true);
+          setWorkspaceSidebarPanelOpen(true);
         }
         createNewTerminal();
         return;
@@ -2569,6 +2791,7 @@ export default function ChatView(props: ChatViewProps) {
     closeTerminal,
     createNewTerminal,
     setTerminalOpen,
+    setWorkspaceSidebarPanelOpen,
     runProjectScript,
     splitTerminal,
     keybindings,
@@ -3532,7 +3755,7 @@ export default function ChatView(props: ChatViewProps) {
       threadId: activeThreadIdForTabs,
     };
   }, [activeThreadEnvironmentIdForTabs, activeThreadIdForTabs, draftId, routeKind]);
-  const effectiveCodebaseSidebarOpen = shouldUseCodebaseSidebarSheet
+  const effectiveWorkspaceSidebarOpen = shouldUseCodebaseSidebarSheet
     ? codebaseSidebarSheetOpen
     : codebaseSidebarOpen;
   const codebaseChangedFiles = gitStatusQuery.data?.workingTree.files ?? [];
@@ -3571,35 +3794,28 @@ export default function ChatView(props: ChatViewProps) {
           }
           keybindings={keybindings}
           availableEditors={availableEditors}
-          terminalAvailable={activeProject !== undefined}
-          terminalOpen={terminalState.terminalOpen}
-          terminalToggleShortcutLabel={terminalToggleShortcutLabel}
           diffToggleShortcutLabel={diffPanelShortcutLabel}
           gitCwd={gitCwd}
           diffOpen={diffOpen}
-          codebaseOpen={effectiveCodebaseSidebarOpen}
+          workspaceSidebarOpen={effectiveWorkspaceSidebarOpen}
           onRunProjectScript={runProjectScript}
           onAddProjectScript={saveProjectScript}
           onUpdateProjectScript={updateProjectScript}
           onDeleteProjectScript={deleteProjectScript}
-          onToggleTerminal={toggleTerminalVisibility}
           onToggleDiff={onToggleDiff}
-          onToggleCodebase={toggleCodebaseSidebar}
+          onToggleWorkspaceSidebar={toggleWorkspaceSidebar}
         />
       </header>
-
-      {activeThreadTabTarget ? <ThreadTabs activeTarget={activeThreadTabTarget} /> : null}
-
-      {/* Error banner */}
-      <ProviderStatusBanner status={activeProviderStatus} />
-      <ThreadErrorBanner
-        error={activeThread.error}
-        onDismiss={() => setThreadError(activeThread.id, null)}
-      />
       {/* Main content area with optional plan sidebar */}
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <div ref={workspaceSidebarRowRef} className="flex min-h-0 min-w-0 flex-1">
         {/* Chat column */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div ref={chatColumnRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {activeThreadTabTarget ? <ThreadTabs activeTarget={activeThreadTabTarget} /> : null}
+          <ProviderStatusBanner status={activeProviderStatus} />
+          <ThreadErrorBanner
+            error={activeThread.error}
+            onDismiss={() => setThreadError(activeThread.id, null)}
+          />
           {/* Messages Wrapper */}
           <div className="relative flex min-h-0 flex-1 flex-col">
             {/* Messages — LegendList handles virtualization and scrolling internally */}
@@ -3787,36 +4003,64 @@ export default function ChatView(props: ChatViewProps) {
           />
         ) : null}
         {codebaseSidebarOpen && !shouldUseCodebaseSidebarSheet ? (
-          <CodebaseSidebar
-            environmentId={activeThread.environmentId}
-            cwd={gitCwd}
-            projectName={activeProject?.name ?? null}
-            changedFiles={codebaseChangedFiles}
-            resolvedTheme={resolvedTheme}
-            mode="sidebar"
-            onClose={closeCodebaseSidebar}
-          />
+          <div
+            ref={workspaceSidebarRef}
+            className="relative flex h-full min-h-0 flex-none"
+            style={{ width: `${workspaceSidebarWidth}px` }}
+          >
+            <button
+              type="button"
+              aria-label="Resize workspace sidebar"
+              title="Drag to resize workspace sidebar"
+              tabIndex={-1}
+              className="absolute inset-y-0 left-0 z-20 hidden w-4 -translate-x-1/2 cursor-e-resize transition-all ease-linear after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] hover:after:bg-border xl:flex"
+              onPointerDown={handleWorkspaceSidebarResizePointerDown}
+              onPointerMove={handleWorkspaceSidebarResizePointerMove}
+              onPointerUp={handleWorkspaceSidebarResizePointerEnd}
+              onPointerCancel={handleWorkspaceSidebarResizePointerEnd}
+            />
+            <aside
+              className="flex h-full min-h-0 w-full flex-col border-l border-border bg-card text-foreground"
+              aria-label="Workspace sidebar"
+            >
+              <CodebaseSidebar
+                environmentId={activeThread.environmentId}
+                cwd={gitCwd}
+                projectName={activeProject?.name ?? null}
+                changedFiles={codebaseChangedFiles}
+                resolvedTheme={resolvedTheme}
+                mode="embedded"
+                onClose={closeWorkspaceSidebar}
+              />
+              {mountedTerminalThreadRefs.map(
+                ({ key: mountedThreadKey, threadRef: mountedThreadRef }) => (
+                  <PersistentThreadTerminalDrawer
+                    key={mountedThreadKey}
+                    threadRef={mountedThreadRef}
+                    threadId={mountedThreadRef.threadId}
+                    layout="sidebar"
+                    visible={mountedThreadKey === activeThreadKey && terminalState.terminalOpen}
+                    launchContext={
+                      mountedThreadKey === activeThreadKey
+                        ? (activeTerminalLaunchContext ?? null)
+                        : null
+                    }
+                    focusRequestId={
+                      mountedThreadKey === activeThreadKey ? terminalFocusRequestId : 0
+                    }
+                    splitShortcutLabel={splitTerminalShortcutLabel ?? undefined}
+                    newShortcutLabel={newTerminalShortcutLabel ?? undefined}
+                    closeShortcutLabel={closeTerminalShortcutLabel ?? undefined}
+                    keybindings={keybindings}
+                    onAddTerminalContext={addTerminalContextToDraft}
+                  />
+                ),
+              )}
+            </aside>
+          </div>
         ) : null}
       </div>
       {/* end horizontal flex container */}
-
-      {mountedTerminalThreadRefs.map(({ key: mountedThreadKey, threadRef: mountedThreadRef }) => (
-        <PersistentThreadTerminalDrawer
-          key={mountedThreadKey}
-          threadRef={mountedThreadRef}
-          threadId={mountedThreadRef.threadId}
-          visible={mountedThreadKey === activeThreadKey && terminalState.terminalOpen}
-          launchContext={
-            mountedThreadKey === activeThreadKey ? (activeTerminalLaunchContext ?? null) : null
-          }
-          focusRequestId={mountedThreadKey === activeThreadKey ? terminalFocusRequestId : 0}
-          splitShortcutLabel={splitTerminalShortcutLabel ?? undefined}
-          newShortcutLabel={newTerminalShortcutLabel ?? undefined}
-          closeShortcutLabel={closeTerminalShortcutLabel ?? undefined}
-          keybindings={keybindings}
-          onAddTerminalContext={addTerminalContextToDraft}
-        />
-      ))}
       {shouldUsePlanSidebarSheet ? (
         <RightPanelSheet open={planSidebarOpen} onClose={closePlanSidebar}>
           <PlanSidebar
@@ -3833,16 +4077,43 @@ export default function ChatView(props: ChatViewProps) {
         </RightPanelSheet>
       ) : null}
       {shouldUseCodebaseSidebarSheet ? (
-        <RightPanelSheet open={codebaseSidebarSheetOpen} onClose={closeCodebaseSidebar}>
-          <CodebaseSidebar
-            environmentId={activeThread.environmentId}
-            cwd={gitCwd}
-            projectName={activeProject?.name ?? null}
-            changedFiles={codebaseChangedFiles}
-            resolvedTheme={resolvedTheme}
-            mode="sheet"
-            onClose={closeCodebaseSidebar}
-          />
+        <RightPanelSheet open={codebaseSidebarSheetOpen} onClose={closeWorkspaceSidebar}>
+          <div
+            className="flex h-full min-h-0 w-full flex-col bg-card text-foreground"
+            aria-label="Workspace sidebar"
+          >
+            <CodebaseSidebar
+              environmentId={activeThread.environmentId}
+              cwd={gitCwd}
+              projectName={activeProject?.name ?? null}
+              changedFiles={codebaseChangedFiles}
+              resolvedTheme={resolvedTheme}
+              mode="embedded"
+              onClose={closeWorkspaceSidebar}
+            />
+            {mountedTerminalThreadRefs.map(
+              ({ key: mountedThreadKey, threadRef: mountedThreadRef }) => (
+                <PersistentThreadTerminalDrawer
+                  key={mountedThreadKey}
+                  threadRef={mountedThreadRef}
+                  threadId={mountedThreadRef.threadId}
+                  layout="sidebar"
+                  visible={mountedThreadKey === activeThreadKey && terminalState.terminalOpen}
+                  launchContext={
+                    mountedThreadKey === activeThreadKey
+                      ? (activeTerminalLaunchContext ?? null)
+                      : null
+                  }
+                  focusRequestId={mountedThreadKey === activeThreadKey ? terminalFocusRequestId : 0}
+                  splitShortcutLabel={splitTerminalShortcutLabel ?? undefined}
+                  newShortcutLabel={newTerminalShortcutLabel ?? undefined}
+                  closeShortcutLabel={closeTerminalShortcutLabel ?? undefined}
+                  keybindings={keybindings}
+                  onAddTerminalContext={addTerminalContextToDraft}
+                />
+              ),
+            )}
+          </div>
         </RightPanelSheet>
       ) : null}
 

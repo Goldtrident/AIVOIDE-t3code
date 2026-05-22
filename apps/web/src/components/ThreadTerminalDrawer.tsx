@@ -1,5 +1,12 @@
 import { FitAddon } from "@xterm/addon-fit";
-import { Plus, SquareSplitHorizontal, TerminalSquare, Trash2, XIcon } from "lucide-react";
+import {
+  ChevronDown,
+  Plus,
+  SquareSplitHorizontal,
+  TerminalSquare,
+  Trash2,
+  XIcon,
+} from "lucide-react";
 import {
   type ResolvedKeybindingsConfig,
   type ScopedThreadRef,
@@ -804,6 +811,7 @@ interface ThreadTerminalDrawerProps {
   cwd: string;
   worktreePath?: string | null;
   runtimeEnv?: Record<string, string>;
+  layout?: "drawer" | "sidebar";
   visible?: boolean;
   height: number;
   terminalIds: string[];
@@ -858,6 +866,7 @@ export default function ThreadTerminalDrawer({
   cwd,
   worktreePath,
   runtimeEnv,
+  layout = "drawer",
   visible = true,
   height,
   terminalIds,
@@ -999,6 +1008,10 @@ export default function ThreadTerminalDrawer({
   const closeTerminalActionLabel = closeShortcutLabel
     ? `Close Terminal (${closeShortcutLabel})`
     : "Close Terminal";
+  const activeTerminalTabLabel =
+    normalizedTerminalIds.length > 1
+      ? (terminalLabelById.get(resolvedActiveTerminalId) ?? "Terminal")
+      : "Terminal";
   const onSplitTerminalAction = useCallback(() => {
     if (hasReachedSplitLimit) return;
     onSplitTerminal();
@@ -1111,7 +1124,9 @@ export default function ThreadTerminalDrawer({
 
   return (
     <aside
-      className="thread-terminal-drawer relative flex min-w-0 shrink-0 flex-col overflow-hidden border-t border-border/80 bg-background"
+      className={`thread-terminal-drawer relative flex min-w-0 shrink-0 flex-col overflow-hidden border-t border-border/80 bg-background ${
+        layout === "sidebar" ? "w-full" : ""
+      }`}
       style={{ height: `${drawerHeight}px` }}
     >
       <div
@@ -1122,8 +1137,44 @@ export default function ThreadTerminalDrawer({
         onPointerCancel={handleResizePointerEnd}
       />
 
+      <div className="flex h-9 shrink-0 items-stretch border-b border-border/80 bg-card/80 px-2 text-xs">
+        <div className="flex min-w-0 flex-1 items-stretch gap-1">
+          <div className="flex w-5 shrink-0 items-center justify-center text-muted-foreground">
+            <ChevronDown className="size-3.5" />
+          </div>
+          <button
+            type="button"
+            disabled
+            className="flex shrink-0 items-center px-2 text-muted-foreground/80"
+          >
+            Setup
+          </button>
+          <button
+            type="button"
+            disabled
+            className="flex shrink-0 items-center px-2 text-muted-foreground/80"
+          >
+            Run
+          </button>
+          <button
+            type="button"
+            className="flex min-w-0 max-w-36 shrink-0 items-center border-b-2 border-foreground px-2 text-foreground"
+            onClick={() => onActiveTerminalChange(resolvedActiveTerminalId)}
+          >
+            <span className="truncate">{activeTerminalTabLabel}</span>
+          </button>
+          <TerminalActionButton
+            className="flex w-7 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+            onClick={onNewTerminalAction}
+            label={newTerminalActionLabel}
+          >
+            <Plus className="size-3.5" />
+          </TerminalActionButton>
+        </div>
+      </div>
+
       {!hasTerminalSidebar && (
-        <div className="pointer-events-none absolute right-2 top-2 z-20">
+        <div className="pointer-events-none absolute right-2 top-11 z-20">
           <div className="pointer-events-auto inline-flex items-center overflow-hidden rounded-md border border-border/80 bg-background/70">
             <TerminalActionButton
               className={`p-1 text-foreground/90 transition-colors ${
