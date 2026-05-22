@@ -44,7 +44,7 @@ interface CodebaseSidebarProps {
   projectName: string | null;
   changedFiles: readonly CodebaseFileStat[];
   resolvedTheme: "light" | "dark";
-  mode: "sidebar" | "sheet";
+  mode: "sidebar" | "sheet" | "embedded";
   onClose: () => void;
 }
 
@@ -111,8 +111,12 @@ export const CodebaseSidebar = memo(function CodebaseSidebar(props: CodebaseSide
   return (
     <aside
       className={cn(
-        "flex h-full min-h-0 flex-col border-l border-border bg-card text-foreground",
-        props.mode === "sidebar" ? "w-[clamp(20rem,24vw,28rem)] flex-none" : "w-full",
+        "flex h-full min-h-0 flex-col bg-card text-foreground",
+        props.mode === "sidebar"
+          ? "w-[clamp(20rem,24vw,28rem)] flex-none border-l border-border"
+          : props.mode === "sheet"
+            ? "w-full border-l border-border"
+            : "w-full flex-1",
       )}
       aria-label="Codebase"
     >
@@ -132,7 +136,7 @@ export const CodebaseSidebar = memo(function CodebaseSidebar(props: CodebaseSide
             variant="ghost"
             size="icon-xs"
             className="shrink-0"
-            aria-label="Close codebase sidebar"
+            aria-label="Close workspace sidebar"
             onClick={props.onClose}
           >
             <XIcon className="size-3.5" />

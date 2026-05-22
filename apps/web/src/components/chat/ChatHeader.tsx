@@ -9,7 +9,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime";
 import { memo } from "react";
 import GitActionsControl from "../GitActionsControl";
 import { type DraftId } from "~/composerDraftStore";
-import { ChevronRightIcon, DiffIcon, FolderTreeIcon, TerminalSquareIcon } from "lucide-react";
+import { ChevronRightIcon, DiffIcon, PanelRightIcon } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import ProjectScriptsControl, { type NewProjectScriptInput } from "../ProjectScriptsControl";
@@ -30,20 +30,16 @@ interface ChatHeaderProps {
   preferredScriptId: string | null;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
-  terminalAvailable: boolean;
-  terminalOpen: boolean;
-  terminalToggleShortcutLabel: string | null;
   diffToggleShortcutLabel: string | null;
   gitCwd: string | null;
   diffOpen: boolean;
-  codebaseOpen: boolean;
+  workspaceSidebarOpen: boolean;
   onRunProjectScript: (script: ProjectScript) => void;
   onAddProjectScript: (input: NewProjectScriptInput) => Promise<void>;
   onUpdateProjectScript: (scriptId: string, input: NewProjectScriptInput) => Promise<void>;
   onDeleteProjectScript: (scriptId: string) => Promise<void>;
-  onToggleTerminal: () => void;
   onToggleDiff: () => void;
-  onToggleCodebase: () => void;
+  onToggleWorkspaceSidebar: () => void;
 }
 
 export function shouldShowOpenInPicker(input: {
@@ -70,20 +66,16 @@ export const ChatHeader = memo(function ChatHeader({
   preferredScriptId,
   keybindings,
   availableEditors,
-  terminalAvailable,
-  terminalOpen,
-  terminalToggleShortcutLabel,
   diffToggleShortcutLabel,
   gitCwd,
   diffOpen,
-  codebaseOpen,
+  workspaceSidebarOpen,
   onRunProjectScript,
   onAddProjectScript,
   onUpdateProjectScript,
   onDeleteProjectScript,
-  onToggleTerminal,
   onToggleDiff,
-  onToggleCodebase,
+  onToggleWorkspaceSidebar,
 }: ChatHeaderProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const showOpenInPicker = shouldShowOpenInPicker({
@@ -154,30 +146,6 @@ export const ChatHeader = memo(function ChatHeader({
             render={
               <Toggle
                 className="shrink-0"
-                pressed={terminalOpen}
-                onPressedChange={onToggleTerminal}
-                aria-label="Toggle terminal drawer"
-                variant="outline"
-                size="xs"
-                disabled={!terminalAvailable}
-              >
-                <TerminalSquareIcon className="size-3" />
-              </Toggle>
-            }
-          />
-          <TooltipPopup side="bottom">
-            {!terminalAvailable
-              ? "Terminal is unavailable until this thread has an active project."
-              : terminalToggleShortcutLabel
-                ? `Toggle terminal drawer (${terminalToggleShortcutLabel})`
-                : "Toggle terminal drawer"}
-          </TooltipPopup>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Toggle
-                className="shrink-0"
                 pressed={diffOpen}
                 onPressedChange={onToggleDiff}
                 aria-label="Toggle diff panel"
@@ -202,21 +170,21 @@ export const ChatHeader = memo(function ChatHeader({
             render={
               <Toggle
                 className="shrink-0"
-                pressed={codebaseOpen}
-                onPressedChange={onToggleCodebase}
-                aria-label="Toggle codebase sidebar"
+                pressed={workspaceSidebarOpen}
+                onPressedChange={onToggleWorkspaceSidebar}
+                aria-label="Toggle workspace sidebar"
                 variant="outline"
                 size="xs"
                 disabled={!activeProjectName}
               >
-                <FolderTreeIcon className="size-3" />
+                <PanelRightIcon className="size-3" />
               </Toggle>
             }
           />
           <TooltipPopup side="bottom">
             {!activeProjectName
-              ? "Codebase sidebar is unavailable until this thread has an active project."
-              : "Toggle codebase sidebar"}
+              ? "Workspace sidebar is unavailable until this thread has an active project."
+              : "Toggle workspace sidebar"}
           </TooltipPopup>
         </Tooltip>
       </div>
