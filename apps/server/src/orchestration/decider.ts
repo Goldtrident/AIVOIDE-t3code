@@ -216,6 +216,7 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           modelSelection: command.modelSelection,
           runtimeMode: command.runtimeMode,
           interactionMode: command.interactionMode,
+          threadContext: command.threadContext ?? { kind: "chat" },
           branch: command.branch,
           worktreePath: command.worktreePath,
           createdAt: command.createdAt,

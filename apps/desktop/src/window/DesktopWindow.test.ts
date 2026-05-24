@@ -154,6 +154,14 @@ function makeTestLayer(input: {
 }
 
 describe("DesktopWindow", () => {
+  it("only allows loopback Atelier webview sources", () => {
+    assert.equal(DesktopWindow.isAllowedAtelierWebviewSrc("http://localhost:5173/"), true);
+    assert.equal(DesktopWindow.isAllowedAtelierWebviewSrc("https://127.0.0.1:3000/path"), true);
+    assert.equal(DesktopWindow.isAllowedAtelierWebviewSrc("http://[::1]:5173/"), true);
+    assert.equal(DesktopWindow.isAllowedAtelierWebviewSrc("https://example.com/"), false);
+    assert.equal(DesktopWindow.isAllowedAtelierWebviewSrc("http://localhost.evil.test/"), false);
+  });
+
   it.effect("does not open a development window until the backend is ready", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();

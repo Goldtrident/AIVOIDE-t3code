@@ -206,6 +206,7 @@ function createMockEnvironmentApi(input: {
 }): EnvironmentApi {
   return {
     terminal: {} as EnvironmentApi["terminal"],
+    atelier: {} as EnvironmentApi["atelier"],
     projects: {} as EnvironmentApi["projects"],
     filesystem: {
       browse: input.browse,

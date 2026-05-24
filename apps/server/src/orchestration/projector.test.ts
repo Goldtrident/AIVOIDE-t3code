@@ -83,6 +83,7 @@ describe("orchestration projector", () => {
         },
         runtimeMode: "full-access",
         interactionMode: "default",
+        threadContext: { kind: "chat" },
         branch: null,
         worktreePath: null,
         latestTurn: null,

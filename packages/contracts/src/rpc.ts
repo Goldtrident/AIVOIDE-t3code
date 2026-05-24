@@ -4,6 +4,7 @@ import * as RpcGroup from "effect/unstable/rpc/RpcGroup";
 
 import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
 import { AuthAccessStreamEvent } from "./auth.ts";
+import { AtelierDevServerDiscoverInput, AtelierDevServerDiscoverResult } from "./atelier.ts";
 import {
   FilesystemBrowseInput,
   FilesystemBrowseResult,
@@ -139,6 +140,9 @@ export const WS_METHODS = {
   terminalClear: "terminal.clear",
   terminalRestart: "terminal.restart",
   terminalClose: "terminal.close",
+
+  // Atelier methods
+  atelierDiscoverDevServers: "atelier.discoverDevServers",
 
   // Server meta
   serverGetConfig: "server.getConfig",
@@ -401,6 +405,11 @@ export const WsTerminalCloseRpc = Rpc.make(WS_METHODS.terminalClose, {
   error: TerminalError,
 });
 
+export const WsAtelierDiscoverDevServersRpc = Rpc.make(WS_METHODS.atelierDiscoverDevServers, {
+  payload: AtelierDevServerDiscoverInput,
+  success: AtelierDevServerDiscoverResult,
+});
+
 export const WsOrchestrationDispatchCommandRpc = Rpc.make(
   ORCHESTRATION_WS_METHODS.dispatchCommand,
   {
@@ -521,6 +530,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsTerminalClearRpc,
   WsTerminalRestartRpc,
   WsTerminalCloseRpc,
+  WsAtelierDiscoverDevServersRpc,
   WsSubscribeTerminalEventsRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,

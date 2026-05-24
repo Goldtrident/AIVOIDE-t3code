@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { DesktopBridge, LocalApi } from "@t3tools/contracts";
+import type * as React from "react";
 
 interface ImportMetaEnv {
   readonly VITE_HTTP_URL: string;
@@ -15,8 +16,33 @@ interface ImportMeta {
 }
 
 declare global {
+  interface ElectronWebviewElement extends HTMLElement {
+    reload(): void;
+    send(channel: string, ...args: unknown[]): void;
+  }
+
+  interface ElectronWebviewIpcMessageEvent extends Event {
+    readonly channel: string;
+    readonly args: unknown[];
+  }
+
   interface Window {
     nativeApi?: LocalApi;
     desktopBridge?: DesktopBridge;
+  }
+
+  namespace JSX {
+    interface IntrinsicElements {
+      webview: React.DetailedHTMLProps<
+        React.HTMLAttributes<ElectronWebviewElement>,
+        ElectronWebviewElement
+      > & {
+        allowpopups?: boolean | string;
+        partition?: string;
+        preload?: string;
+        src?: string;
+        webpreferences?: string;
+      };
+    }
   }
 }

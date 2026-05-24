@@ -79,6 +79,7 @@ import type {
   SourceControlRepositoryInfo,
   SourceControlRepositoryLookupInput,
 } from "./sourceControl.ts";
+import type { AtelierDevServerDiscoverInput, AtelierDevServerDiscoverResult } from "./atelier.ts";
 
 export interface ContextMenuItem<T extends string = string> {
   id: T;
@@ -504,6 +505,11 @@ export interface EnvironmentApi {
     restart: (input: typeof TerminalRestartInput.Encoded) => Promise<TerminalSessionSnapshot>;
     close: (input: typeof TerminalCloseInput.Encoded) => Promise<void>;
     onEvent: (callback: (event: TerminalEvent) => void) => () => void;
+  };
+  atelier: {
+    discoverDevServers: (
+      input: AtelierDevServerDiscoverInput,
+    ) => Promise<AtelierDevServerDiscoverResult>;
   };
   projects: {
     listEntries: (input: ProjectListEntriesInput) => Promise<ProjectListEntriesResult>;

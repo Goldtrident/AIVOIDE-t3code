@@ -16,6 +16,9 @@ export function createEnvironmentApi(rpcClient: WsRpcClient): EnvironmentApi {
       close: (input) => rpcClient.terminal.close(input as never),
       onEvent: (callback) => rpcClient.terminal.onEvent(callback),
     },
+    atelier: {
+      discoverDevServers: rpcClient.atelier.discoverDevServers,
+    },
     projects: {
       listEntries: rpcClient.projects.listEntries,
       searchEntries: rpcClient.projects.searchEntries,

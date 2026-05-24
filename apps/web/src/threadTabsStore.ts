@@ -1,10 +1,12 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedProjectRef, ThreadId } from "@t3tools/contracts";
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 
+import type { AtelierId } from "./components/atelier/lib/atelierIds";
 import type { DraftId } from "./composerDraftStore";
 
 const THREAD_TABS_STORAGE_KEY = "t3code:thread-tabs:v1";
+const THREAD_TABS_STORAGE_VERSION = 1;
 const MAX_OPEN_THREAD_TABS = 16;
 
 export type ThreadTabTarget =
@@ -16,6 +18,11 @@ export type ThreadTabTarget =
   | {
       kind: "draft";
       draftId: DraftId;
+    }
+  | {
+      kind: "atelier";
+      atelierId: AtelierId;
+      projectRef: ScopedProjectRef;
     };
 
 interface ThreadTabsState {
@@ -41,7 +48,34 @@ export function threadTabKey(target: ThreadTabTarget): string {
       return `server:${target.environmentId}:${target.threadId}`;
     case "draft":
       return `draft:${target.draftId}`;
+    case "atelier":
+      return `atelier:${target.atelierId}`;
   }
+}
+
+function isKnownTabTarget(value: unknown): value is ThreadTabTarget {
+  if (typeof value !== "object" || value === null) return false;
+  const kind = (value as { kind?: unknown }).kind;
+  if (kind === "server") {
+    return (
+      typeof (value as { environmentId?: unknown }).environmentId === "string" &&
+      typeof (value as { threadId?: unknown }).threadId === "string"
+    );
+  }
+  if (kind === "draft") {
+    return typeof (value as { draftId?: unknown }).draftId === "string";
+  }
+  if (kind === "atelier") {
+    const projectRef = (value as { projectRef?: unknown }).projectRef;
+    return (
+      typeof (value as { atelierId?: unknown }).atelierId === "string" &&
+      typeof projectRef === "object" &&
+      projectRef !== null &&
+      typeof (projectRef as { environmentId?: unknown }).environmentId === "string" &&
+      typeof (projectRef as { projectId?: unknown }).projectId === "string"
+    );
+  }
+  return false;
 }
 
 function trimTabsToCapacity(tabs: ThreadTabTarget[]): ThreadTabTarget[] {
@@ -74,8 +108,14 @@ export const useThreadTabsStore = create<ThreadTabsState>()(
     }),
     {
       name: THREAD_TABS_STORAGE_KEY,
+      version: THREAD_TABS_STORAGE_VERSION,
       partialize: (state) => ({ tabs: state.tabs }),
       storage: createJSONStorage(createThreadTabsStorage),
+      migrate: (persistedState) => {
+        const candidateTabs = (persistedState as { tabs?: unknown } | null)?.tabs;
+        const tabs = Array.isArray(candidateTabs) ? candidateTabs.filter(isKnownTabTarget) : [];
+        return { tabs };
+      },
     },
   ),
 );

@@ -574,6 +574,7 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
             modelSelection: event.payload.modelSelection,
             runtimeMode: event.payload.runtimeMode,
             interactionMode: event.payload.interactionMode,
+            threadContext: event.payload.threadContext ?? { kind: "chat" },
             branch: event.payload.branch,
             worktreePath: event.payload.worktreePath,
             latestTurnId: null,

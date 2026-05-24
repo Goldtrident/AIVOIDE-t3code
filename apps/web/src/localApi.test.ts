@@ -49,6 +49,9 @@ const rpcClientMock = {
       registerListener(terminalEventListeners, listener),
     ),
   },
+  atelier: {
+    discoverDevServers: vi.fn(),
+  },
   projects: {
     listEntries: vi.fn(),
     searchEntries: vi.fn(),
