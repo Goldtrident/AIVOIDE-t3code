@@ -311,6 +311,54 @@ it.effect("decodes thread.created runtime mode for historical events", () =>
   }),
 );
 
+it.effect("defaults thread context to chat for historical thread.created events", () =>
+  Effect.gen(function* () {
+    const parsed = yield* decodeThreadCreatedPayload({
+      threadId: "thread-1",
+      projectId: "project-1",
+      title: "Thread title",
+      modelSelection: {
+        provider: "codex",
+        model: "gpt-5.4",
+      },
+      branch: null,
+      worktreePath: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+
+    assert.deepStrictEqual(parsed.threadContext, { kind: "chat" });
+  }),
+);
+
+it.effect("decodes atelier thread context on thread.create commands", () =>
+  Effect.gen(function* () {
+    const parsed = yield* decodeOrchestrationCommand({
+      type: "thread.create",
+      commandId: "cmd-thread-create",
+      threadId: "thread-atelier",
+      projectId: "project-1",
+      title: "Atelier: Homepage",
+      modelSelection: {
+        provider: "codex",
+        model: "gpt-5.4",
+      },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      threadContext: { kind: "atelier", atelierId: "atelier-1" },
+      branch: "feature/homepage",
+      worktreePath: "/tmp/project/.t3/worktrees/homepage",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    });
+
+    assert.strictEqual(parsed.type, "thread.create");
+    assert.deepStrictEqual(parsed.threadContext, {
+      kind: "atelier",
+      atelierId: "atelier-1",
+    });
+  }),
+);
+
 it.effect("decodes thread.meta-updated payloads with explicit provider", () =>
   Effect.gen(function* () {
     const parsed = yield* decodeThreadMetaUpdatedPayload({

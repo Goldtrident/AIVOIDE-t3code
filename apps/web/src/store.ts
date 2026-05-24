@@ -231,6 +231,7 @@ function mapProject(
 }
 
 function mapThread(thread: OrchestrationThread, environmentId: EnvironmentId): Thread {
+  const threadContext = thread.threadContext ?? { kind: "chat" as const };
   return {
     id: thread.id,
     environmentId,
@@ -240,6 +241,7 @@ function mapThread(thread: OrchestrationThread, environmentId: EnvironmentId): T
     modelSelection: normalizeModelSelection(thread.modelSelection),
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
+    threadContext,
     session: thread.session ? mapSession(thread.session) : null,
     messages: thread.messages.map((message) => mapMessage(environmentId, message)),
     proposedPlans: thread.proposedPlans.map(mapProposedPlan),
@@ -265,6 +267,7 @@ function mapThreadShell(
   turnState: ThreadTurnState;
   summary: SidebarThreadSummary;
 } {
+  const threadContext = thread.threadContext ?? { kind: "chat" as const };
   const shell: ThreadShell = {
     id: thread.id,
     environmentId,
@@ -274,6 +277,7 @@ function mapThreadShell(
     modelSelection: normalizeModelSelection(thread.modelSelection),
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
+    threadContext,
     error: sanitizeThreadErrorMessage(thread.session?.lastError),
     createdAt: thread.createdAt,
     archivedAt: thread.archivedAt,
@@ -292,6 +296,7 @@ function mapThreadShell(
     projectId: thread.projectId,
     title: thread.title,
     interactionMode: thread.interactionMode,
+    threadContext,
     session,
     createdAt: thread.createdAt,
     archivedAt: thread.archivedAt,
@@ -313,6 +318,7 @@ function mapThreadShell(
 }
 
 function toThreadShell(thread: Thread): ThreadShell {
+  const threadContext = thread.threadContext ?? { kind: "chat" as const };
   return {
     id: thread.id,
     environmentId: thread.environmentId,
@@ -322,6 +328,7 @@ function toThreadShell(thread: Thread): ThreadShell {
     modelSelection: thread.modelSelection,
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
+    threadContext,
     error: thread.error,
     createdAt: thread.createdAt,
     archivedAt: thread.archivedAt,
@@ -383,6 +390,24 @@ function threadSessionsEqual(
   );
 }
 
+function threadContextsEqual(
+  left: Thread["threadContext"] | undefined,
+  right: Thread["threadContext"] | undefined,
+): boolean {
+  const normalizedLeft = left ?? { kind: "chat" };
+  const normalizedRight = right ?? { kind: "chat" };
+  if (normalizedLeft === normalizedRight) return true;
+  if (normalizedLeft.kind !== normalizedRight.kind) return false;
+  if (normalizedLeft.kind === "chat") return true;
+  return (
+    normalizedRight.kind === "atelier" && normalizedLeft.atelierId === normalizedRight.atelierId
+  );
+}
+
+function isChatThreadContext(context: Thread["threadContext"] | undefined): boolean {
+  return (context ?? { kind: "chat" }).kind === "chat";
+}
+
 function sidebarThreadSummariesEqual(
   left: SidebarThreadSummary | undefined,
   right: SidebarThreadSummary,
@@ -393,6 +418,7 @@ function sidebarThreadSummariesEqual(
     left.projectId === right.projectId &&
     left.title === right.title &&
     left.interactionMode === right.interactionMode &&
+    threadContextsEqual(left.threadContext, right.threadContext) &&
     threadSessionsEqual(left.session, right.session) &&
     left.createdAt === right.createdAt &&
     left.archivedAt === right.archivedAt &&
@@ -418,6 +444,7 @@ function threadShellsEqual(left: ThreadShell | undefined, right: ThreadShell): b
     left.modelSelection === right.modelSelection &&
     left.runtimeMode === right.runtimeMode &&
     left.interactionMode === right.interactionMode &&
+    threadContextsEqual(left.threadContext, right.threadContext) &&
     left.error === right.error &&
     left.createdAt === right.createdAt &&
     left.archivedAt === right.archivedAt &&
@@ -1257,6 +1284,7 @@ function applyEnvironmentOrchestrationEvent(
           modelSelection: event.payload.modelSelection,
           runtimeMode: event.payload.runtimeMode,
           interactionMode: event.payload.interactionMode,
+          threadContext: event.payload.threadContext,
           branch: event.payload.branch,
           worktreePath: event.payload.worktreePath,
           latestTurn: null,
@@ -1767,7 +1795,11 @@ export function selectSidebarThreadsAcrossEnvironments(state: AppState): Sidebar
   return getEnvironmentEntries(state).flatMap(([environmentId, environmentState]) =>
     environmentState.threadIds.flatMap((threadId) => {
       const thread = environmentState.sidebarThreadSummaryById[threadId];
-      return thread && thread.environmentId === environmentId ? [thread] : [];
+      return thread &&
+        thread.environmentId === environmentId &&
+        isChatThreadContext(thread.threadContext)
+        ? [thread]
+        : [];
     }),
   );
 }
@@ -1784,7 +1816,7 @@ export function selectSidebarThreadsForProjectRef(
   const threadIds = environmentState.threadIdsByProjectId[ref.projectId] ?? EMPTY_THREAD_IDS;
   return threadIds.flatMap((threadId) => {
     const thread = environmentState.sidebarThreadSummaryById[threadId];
-    return thread ? [thread] : [];
+    return thread && isChatThreadContext(thread.threadContext) ? [thread] : [];
   });
 }
 

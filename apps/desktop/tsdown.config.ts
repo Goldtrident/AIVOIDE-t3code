@@ -16,6 +16,9 @@ export default defineConfig([
   },
   {
     ...shared,
-    entry: ["src/preload.ts"],
+    entry: {
+      preload: "src/preload.ts",
+      "atelier-webview-preload": "src/atelier/AtelierWebviewPreload.ts",
+    },
   },
 ]);

@@ -1,5 +1,10 @@
 import { scopedProjectKey, scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime";
-import type { ModelSelection, ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  ScopedProjectRef,
+  ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArchiveIcon,
@@ -8,6 +13,8 @@ import {
   EllipsisIcon,
   EyeOffIcon,
   FolderIcon,
+  LayoutGridIcon,
+  MessageSquarePlusIcon,
   PencilIcon,
   PlusIcon,
   Trash2Icon,
@@ -24,6 +31,7 @@ import {
 } from "../../composerDraftStore";
 import { readEnvironmentApi } from "../../environmentApi";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
+import { useNewAtelierHandler } from "../../hooks/useNewAtelierHandler";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn, newCommandId } from "../../lib/utils";
@@ -43,6 +51,7 @@ import {
 import type { SidebarThreadSummary } from "../../types";
 import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
+import { useAtelierStore } from "../../stores/atelierStore";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import {
@@ -56,7 +65,6 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Menu, MenuGroup, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
 interface ThreadTabsProps {
@@ -77,6 +85,7 @@ interface ResolvedThreadTab {
   branch: string | null;
   worktreePath: string | null;
   envMode: DraftThreadEnvMode;
+  sourceThreadId: ThreadId | null;
   thread: SidebarThreadSummary | null;
   workspacePath: string | null;
 }
@@ -117,6 +126,7 @@ export function ThreadTabs({ activeTarget }: ThreadTabsProps) {
   const navigate = useNavigate();
   const serverConfig = useServerConfig();
   const { handleNewThread } = useNewThreadHandler();
+  const { handleNewAtelier } = useNewAtelierHandler();
   const { archiveThread, confirmAndDeleteThread } = useThreadActions();
   const activeKey = threadTabKey(activeTarget);
   const tabs = useThreadTabsStore((state) => state.tabs);
@@ -129,6 +139,8 @@ export function ThreadTabs({ activeTarget }: ThreadTabsProps) {
   const projects = useStore(useShallow(selectProjectsAcrossEnvironments));
   const draftThreadsById = useComposerDraftStore((state) => state.draftThreadsByThreadKey);
   const composerDraftsByThreadKey = useComposerDraftStore((state) => state.draftsByThreadKey);
+  const atelierWorkspaces = useAtelierStore((state) => state.workspaces);
+  const deleteAtelierWorkspace = useAtelierStore((state) => state.deleteWorkspace);
   const [renamingTab, setRenamingTab] = useState<ResolvedThreadTab | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{
@@ -283,8 +295,37 @@ export function ThreadTabs({ activeTarget }: ThreadTabsProps) {
           branch: thread.branch,
           worktreePath: thread.worktreePath,
           envMode: thread.worktreePath ? "worktree" : "local",
+          sourceThreadId: thread.id,
           thread,
           workspacePath,
+        });
+        continue;
+      }
+
+      if (target.kind === "atelier") {
+        const workspace = atelierWorkspaces[target.atelierId];
+        if (!workspace) continue;
+        resolved.push({
+          key,
+          target,
+          title: workspace.title,
+          modelSelection: null,
+          active: key === activeKey,
+          busy: false,
+          pending: false,
+          projectRef: workspace.projectRef,
+          projectKey: workspace.projectKey,
+          branchGroupId: deriveThreadBranchGroupId({ branch: workspace.branch }),
+          branch: workspace.branch,
+          worktreePath: workspace.worktreePath,
+          envMode: workspace.worktreePath ? "worktree" : "local",
+          sourceThreadId: workspace.sourceThreadId,
+          thread: null,
+          workspacePath:
+            workspace.worktreePath ??
+            workspace.cwd ??
+            projectCwdByKey.get(workspace.projectKey) ??
+            null,
         });
         continue;
       }
@@ -312,6 +353,7 @@ export function ThreadTabs({ activeTarget }: ThreadTabsProps) {
         branch: draft.branch,
         worktreePath: draft.worktreePath,
         envMode: draft.envMode,
+        sourceThreadId: draft.threadId,
         thread: null,
         workspacePath: draft.worktreePath ?? projectCwdByKey.get(projectKey) ?? null,
       });
@@ -321,6 +363,7 @@ export function ThreadTabs({ activeTarget }: ThreadTabsProps) {
   }, [
     activeKey,
     activeTarget,
+    atelierWorkspaces,
     composerDraftsByThreadKey,
     draftById,
     projectCwdByKey,
@@ -358,6 +401,14 @@ export function ThreadTabs({ activeTarget }: ThreadTabsProps) {
         return;
       }
 
+      if (target.kind === "atelier") {
+        void navigate({
+          to: "/atelier/$atelierId",
+          params: { atelierId: target.atelierId },
+        });
+        return;
+      }
+
       void navigate({
         to: "/draft/$draftId",
         params: buildDraftThreadRouteParams(target.draftId),
@@ -370,6 +421,9 @@ export function ThreadTabs({ activeTarget }: ThreadTabsProps) {
     (tab: ResolvedThreadTab) => {
       const tabIndex = visibleTabs.findIndex((candidate) => candidate.key === tab.key);
       closeTab(tab.key);
+      if (tab.target.kind === "atelier") {
+        deleteAtelierWorkspace(tab.target.atelierId);
+      }
       if (!tab.active) {
         return;
       }
@@ -381,7 +435,7 @@ export function ThreadTabs({ activeTarget }: ThreadTabsProps) {
       }
       void navigate({ to: "/" });
     },
-    [closeTab, navigate, navigateToTarget, visibleTabs],
+    [closeTab, deleteAtelierWorkspace, navigate, navigateToTarget, visibleTabs],
   );
 
   const startNewTab = useCallback(() => {
@@ -398,6 +452,22 @@ export function ThreadTabs({ activeTarget }: ThreadTabsProps) {
       ...(activeResolvedTab ? { envMode: activeResolvedTab.envMode } : {}),
     });
   }, [activeResolvedTab, handleNewThread, projects]);
+
+  const startNewAtelierTab = useCallback(() => {
+    const fallbackProjectRef = projects[0]
+      ? scopeProjectRef(projects[0].environmentId, projects[0].id)
+      : null;
+    const projectRef = activeResolvedTab?.projectRef ?? fallbackProjectRef;
+    if (!projectRef) {
+      return;
+    }
+    void handleNewAtelier(projectRef, {
+      sourceThreadId: activeResolvedTab?.sourceThreadId ?? null,
+      branch: activeResolvedTab?.branch ?? null,
+      worktreePath: activeResolvedTab?.worktreePath ?? null,
+      cwd: activeResolvedTab?.workspacePath ?? null,
+    });
+  }, [activeResolvedTab, handleNewAtelier, projects]);
 
   const openRenameDialog = useCallback((tab: ResolvedThreadTab) => {
     if (tab.target.kind !== "server") {
@@ -549,13 +619,21 @@ export function ThreadTabs({ activeTarget }: ThreadTabsProps) {
               <Link
                 aria-current={tab.active ? "page" : undefined}
                 className="flex min-w-0 flex-1 items-center gap-2 outline-hidden"
-                to={tab.target.kind === "server" ? "/$environmentId/$threadId" : "/draft/$draftId"}
+                to={
+                  tab.target.kind === "server"
+                    ? "/$environmentId/$threadId"
+                    : tab.target.kind === "draft"
+                      ? "/draft/$draftId"
+                      : "/atelier/$atelierId"
+                }
                 params={
                   tab.target.kind === "server"
                     ? buildThreadRouteParams(
                         scopeThreadRef(tab.target.environmentId, tab.target.threadId),
                       )
-                    : buildDraftThreadRouteParams(tab.target.draftId)
+                    : tab.target.kind === "draft"
+                      ? buildDraftThreadRouteParams(tab.target.draftId)
+                      : { atelierId: tab.target.atelierId }
                 }
               >
                 <span
@@ -569,7 +647,9 @@ export function ThreadTabs({ activeTarget }: ThreadTabsProps) {
                   )}
                   aria-hidden="true"
                 >
-                  {providerEntry ? (
+                  {tab.target.kind === "atelier" ? (
+                    <LayoutGridIcon className="size-3" />
+                  ) : providerEntry ? (
                     <ProviderInstanceIcon
                       driverKind={providerEntry.driverKind}
                       displayName={providerEntry.displayName}
@@ -646,27 +726,38 @@ export function ThreadTabs({ activeTarget }: ThreadTabsProps) {
             </div>
           );
         })}
-        <Tooltip>
-          <TooltipTrigger
+        <Menu>
+          <MenuTrigger
             render={
               <Button
-                aria-label="Open new thread tab"
+                aria-label="Open new tab"
                 className="size-8 shrink-0 rounded-none text-muted-foreground hover:text-foreground"
-                size="icon-sm"
-                variant="ghost"
-                onClick={startNewTab}
                 disabled={!activeResolvedTab && projects.length === 0}
+                size="icon-sm"
+                title={
+                  !activeResolvedTab && projects.length === 0
+                    ? "Add a project before opening a tab."
+                    : "Open new tab"
+                }
+                variant="ghost"
               >
                 <PlusIcon className="size-4" />
               </Button>
             }
           />
-          <TooltipPopup side="bottom">
-            {!activeResolvedTab && projects.length === 0
-              ? "Add a project before opening a tab."
-              : "New thread tab"}
-          </TooltipPopup>
-        </Tooltip>
+          <MenuPopup align="start" side="bottom" className="min-w-44">
+            <MenuGroup>
+              <MenuItem onClick={startNewTab}>
+                <MessageSquarePlusIcon />
+                New Chat
+              </MenuItem>
+              <MenuItem onClick={startNewAtelierTab}>
+                <LayoutGridIcon />
+                New Atelier
+              </MenuItem>
+            </MenuGroup>
+          </MenuPopup>
+        </Menu>
       </div>
       <Dialog
         open={renamingTab !== null}

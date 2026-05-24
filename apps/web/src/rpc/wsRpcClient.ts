@@ -66,6 +66,9 @@ export interface WsRpcClient {
     readonly close: RpcUnaryMethod<typeof WS_METHODS.terminalClose>;
     readonly onEvent: RpcStreamMethod<typeof WS_METHODS.subscribeTerminalEvents>;
   };
+  readonly atelier: {
+    readonly discoverDevServers: RpcUnaryMethod<typeof WS_METHODS.atelierDiscoverDevServers>;
+  };
   readonly projects: {
     readonly listEntries: RpcUnaryMethod<typeof WS_METHODS.projectsListEntries>;
     readonly searchEntries: RpcUnaryMethod<typeof WS_METHODS.projectsSearchEntries>;
@@ -176,6 +179,10 @@ export function createWsRpcClient(transport: WsTransport): WsRpcClient {
           ...options,
           tag: WS_METHODS.subscribeTerminalEvents,
         }),
+    },
+    atelier: {
+      discoverDevServers: (input) =>
+        transport.request((client) => client[WS_METHODS.atelierDiscoverDevServers](input)),
     },
     projects: {
       listEntries: (input) =>

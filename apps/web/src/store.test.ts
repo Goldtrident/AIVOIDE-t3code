@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime";
 import {
   CheckpointRef,
   DEFAULT_MODEL,
@@ -19,6 +19,8 @@ import {
   removeEnvironmentState,
   selectEnvironmentState,
   selectProjectsAcrossEnvironments,
+  selectSidebarThreadsAcrossEnvironments,
+  selectSidebarThreadsForProjectRef,
   selectThreadByRef,
   selectThreadExistsByRef,
   setThreadBranch,
@@ -26,7 +28,12 @@ import {
   type AppState,
   type EnvironmentState,
 } from "./store";
-import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "./types";
+import {
+  DEFAULT_INTERACTION_MODE,
+  DEFAULT_RUNTIME_MODE,
+  type SidebarThreadSummary,
+  type Thread,
+} from "./types";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
 const remoteEnvironmentId = EnvironmentId.make("environment-remote");
@@ -220,6 +227,31 @@ function threadsOf(state: AppState) {
   return selectThreadsAcrossEnvironments(state);
 }
 
+function makeSidebarThreadSummary(
+  id: ThreadId,
+  overrides: Partial<SidebarThreadSummary> = {},
+): SidebarThreadSummary {
+  return {
+    id,
+    environmentId: localEnvironmentId,
+    projectId: ProjectId.make("project-1"),
+    title: "Thread",
+    interactionMode: DEFAULT_INTERACTION_MODE,
+    threadContext: { kind: "chat" },
+    session: null,
+    createdAt: "2026-02-13T00:00:00.000Z",
+    archivedAt: null,
+    latestTurn: null,
+    branch: null,
+    worktreePath: null,
+    latestUserMessageAt: null,
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    hasActionableProposedPlan: false,
+    ...overrides,
+  };
+}
+
 function makeEvent<T extends OrchestrationEvent["type"]>(
   type: T,
   payload: Extract<OrchestrationEvent, { type: T }>["payload"],
@@ -246,6 +278,37 @@ function makeEvent<T extends OrchestrationEvent["type"]>(
     ...overrides,
   } as Extract<OrchestrationEvent, { type: T }>;
 }
+
+describe("sidebar thread context filtering", () => {
+  it("excludes hidden Atelier threads from normal sidebar queries", () => {
+    const projectId = ProjectId.make("project-1");
+    const chatThreadId = ThreadId.make("thread-chat");
+    const atelierThreadId = ThreadId.make("thread-atelier");
+    const state = makeEmptyState({
+      projectIds: [projectId],
+      threadIds: [chatThreadId, atelierThreadId],
+      threadIdsByProjectId: {
+        [projectId]: [chatThreadId, atelierThreadId],
+      },
+      sidebarThreadSummaryById: {
+        [chatThreadId]: makeSidebarThreadSummary(chatThreadId, { projectId }),
+        [atelierThreadId]: makeSidebarThreadSummary(atelierThreadId, {
+          projectId,
+          threadContext: { kind: "atelier", atelierId: "atelier-1" },
+        }),
+      },
+    });
+
+    expect(selectSidebarThreadsAcrossEnvironments(state).map((thread) => thread.id)).toEqual([
+      chatThreadId,
+    ]);
+    expect(
+      selectSidebarThreadsForProjectRef(state, scopeProjectRef(localEnvironmentId, projectId)).map(
+        (thread) => thread.id,
+      ),
+    ).toEqual([chatThreadId]);
+  });
+});
 
 describe("environment state removal", () => {
   it("drops local state for removed environments", () => {

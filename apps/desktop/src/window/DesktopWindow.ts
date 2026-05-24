@@ -22,6 +22,9 @@ const TITLEBAR_HEIGHT = 40;
 const TITLEBAR_COLOR = "#01000000"; // #00000000 does not work correctly on Linux
 const TITLEBAR_LIGHT_SYMBOL_COLOR = "#1f2937";
 const TITLEBAR_DARK_SYMBOL_COLOR = "#f8fafc";
+const ATELIER_WEBVIEW_PRELOAD_FILE = "atelier-webview-preload.cjs";
+const ATELIER_WEBVIEW_SRC_PATTERN =
+  /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i;
 
 type WindowTitleBarOptions = Pick<
   Electron.BrowserWindowConstructorOptions,
@@ -127,6 +130,34 @@ function syncWindowAppearance(
   });
 }
 
+export function isAllowedAtelierWebviewSrc(src: string): boolean {
+  return ATELIER_WEBVIEW_SRC_PATTERN.test(src);
+}
+
+function lockDownAtelierWebviews(input: {
+  readonly window: Electron.BrowserWindow;
+  readonly preloadPath: string;
+  readonly runPromise: <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
+}): void {
+  input.window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+    const src = params.src ?? "";
+    if (!isAllowedAtelierWebviewSrc(src)) {
+      event.preventDefault();
+      void input.runPromise(
+        logWindowWarning("blocked Atelier webview attachment", {
+          src,
+        }),
+      );
+      return;
+    }
+
+    webPreferences.preload = input.preloadPath;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+  });
+}
+
 type RevealSubscription = (listener: () => void) => void;
 
 function bindFirstRevealTrigger(
@@ -178,7 +209,14 @@ const make = Effect.gen(function* () {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        webviewTag: true,
       },
+    });
+
+    lockDownAtelierWebviews({
+      window,
+      preloadPath: environment.path.join(environment.dirname, ATELIER_WEBVIEW_PRELOAD_FILE),
+      runPromise,
     });
 
     window.webContents.on("context-menu", (event, params) => {

@@ -40,6 +40,7 @@ interface ChatHeaderProps {
   onDeleteProjectScript: (scriptId: string) => Promise<void>;
   onToggleDiff: () => void;
   onToggleWorkspaceSidebar: () => void;
+  showUtilityToggles?: boolean;
 }
 
 export function shouldShowOpenInPicker(input: {
@@ -76,6 +77,7 @@ export const ChatHeader = memo(function ChatHeader({
   onDeleteProjectScript,
   onToggleDiff,
   onToggleWorkspaceSidebar,
+  showUtilityToggles = true,
 }: ChatHeaderProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const showOpenInPicker = shouldShowOpenInPicker({
@@ -141,52 +143,56 @@ export const ChatHeader = memo(function ChatHeader({
             {...(draftId ? { draftId } : {})}
           />
         )}
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Toggle
-                className="shrink-0"
-                pressed={diffOpen}
-                onPressedChange={onToggleDiff}
-                aria-label="Toggle diff panel"
-                variant="outline"
-                size="xs"
-                disabled={!isGitRepo && !diffOpen}
-              >
-                <DiffIcon className="size-3" />
-              </Toggle>
-            }
-          />
-          <TooltipPopup side="bottom">
-            {!isGitRepo && !diffOpen
-              ? "Diff panel is unavailable because this project is not a git repository."
-              : diffToggleShortcutLabel
-                ? `Toggle diff panel (${diffToggleShortcutLabel})`
-                : "Toggle diff panel"}
-          </TooltipPopup>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Toggle
-                className="shrink-0"
-                pressed={workspaceSidebarOpen}
-                onPressedChange={onToggleWorkspaceSidebar}
-                aria-label="Toggle workspace sidebar"
-                variant="outline"
-                size="xs"
-                disabled={!activeProjectName}
-              >
-                <PanelRightIcon className="size-3" />
-              </Toggle>
-            }
-          />
-          <TooltipPopup side="bottom">
-            {!activeProjectName
-              ? "Workspace sidebar is unavailable until this thread has an active project."
-              : "Toggle workspace sidebar"}
-          </TooltipPopup>
-        </Tooltip>
+        {showUtilityToggles ? (
+          <>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Toggle
+                    className="shrink-0"
+                    pressed={diffOpen}
+                    onPressedChange={onToggleDiff}
+                    aria-label="Toggle diff panel"
+                    variant="outline"
+                    size="xs"
+                    disabled={!isGitRepo && !diffOpen}
+                  >
+                    <DiffIcon className="size-3" />
+                  </Toggle>
+                }
+              />
+              <TooltipPopup side="bottom">
+                {!isGitRepo && !diffOpen
+                  ? "Diff panel is unavailable because this project is not a git repository."
+                  : diffToggleShortcutLabel
+                    ? `Toggle diff panel (${diffToggleShortcutLabel})`
+                    : "Toggle diff panel"}
+              </TooltipPopup>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Toggle
+                    className="shrink-0"
+                    pressed={workspaceSidebarOpen}
+                    onPressedChange={onToggleWorkspaceSidebar}
+                    aria-label="Toggle workspace sidebar"
+                    variant="outline"
+                    size="xs"
+                    disabled={!activeProjectName}
+                  >
+                    <PanelRightIcon className="size-3" />
+                  </Toggle>
+                }
+              />
+              <TooltipPopup side="bottom">
+                {!activeProjectName
+                  ? "Workspace sidebar is unavailable until this thread has an active project."
+                  : "Toggle workspace sidebar"}
+              </TooltipPopup>
+            </Tooltip>
+          </>
+        ) : null}
       </div>
     </div>
   );

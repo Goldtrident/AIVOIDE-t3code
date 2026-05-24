@@ -1,6 +1,8 @@
 import { createFileRoute, retainSearchParams, useNavigate } from "@tanstack/react-router";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 
+import { AtelierView } from "../components/atelier/AtelierView";
+import { AtelierId } from "../components/atelier/lib/atelierIds";
 import ChatView from "../components/ChatView";
 import { threadHasStarted } from "../components/ChatView.logic";
 import { DiffWorkerPoolProvider } from "../components/DiffWorkerPoolProvider";
@@ -139,6 +141,19 @@ const DiffPanelInlineSidebar = (props: {
 };
 
 function ChatThreadRouteView() {
+  const params = Route.useParams();
+  if (params.environmentId === "atelier") {
+    return (
+      <SidebarInset className="h-svh min-h-0 overflow-hidden overscroll-y-none bg-background text-foreground md:h-dvh">
+        <AtelierView atelierId={AtelierId.make(params.threadId)} />
+      </SidebarInset>
+    );
+  }
+
+  return <ServerChatThreadRouteView />;
+}
+
+function ServerChatThreadRouteView() {
   const navigate = useNavigate();
   const threadRef = Route.useParams({
     select: (params) => resolveThreadRouteRef(params),
