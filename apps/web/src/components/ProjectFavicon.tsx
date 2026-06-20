@@ -1,76 +1,49 @@
-import type { EnvironmentId, RepositoryIdentity } from "@t3tools/contracts";
-import { AppleIcon, FolderIcon } from "lucide-react";
-import { useEffect, useState } from "react";
-import { resolveEnvironmentHttpUrl } from "../environments/runtime";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { FolderIcon } from "lucide-react";
+import { useState } from "react";
+import { useAssetUrl } from "../assets/assetUrls";
 
 const loadedProjectFaviconSrcs = new Set<string>();
-
-export function resolveGithubProjectImageSrc(
-  repositoryIdentity: RepositoryIdentity | null | undefined,
-): string | null {
-  const owner = repositoryIdentity?.owner?.trim();
-  if (repositoryIdentity?.provider?.toLowerCase() !== "github" || !owner) {
-    return null;
-  }
-
-  return `https://github.com/${encodeURIComponent(owner)}.png?size=64`;
-}
 
 export function ProjectFavicon(input: {
   environmentId: EnvironmentId;
   cwd: string;
-  repositoryIdentity?: RepositoryIdentity | null;
-  source?: "local-favicon" | "repository-avatar";
-  fallback?: "folder" | "apple";
-  className?: string;
+  className?: string | undefined;
 }) {
-  const source = input.source ?? "local-favicon";
-  const fallback = input.fallback ?? "folder";
-  const src = (() => {
-    if (source === "repository-avatar") {
-      return resolveGithubProjectImageSrc(input.repositoryIdentity);
-    }
-
-    try {
-      return resolveEnvironmentHttpUrl({
-        environmentId: input.environmentId,
-        pathname: "/api/project-favicon",
-        searchParams: { cwd: input.cwd },
-      });
-    } catch {
-      return null;
-    }
-  })();
-  const [status, setStatus] = useState<"loading" | "loaded" | "error">(() =>
-    src && loadedProjectFaviconSrcs.has(src) ? "loaded" : "loading",
-  );
-
-  useEffect(() => {
-    setStatus(src && loadedProjectFaviconSrcs.has(src) ? "loaded" : "loading");
-  }, [src]);
-
-  const fallbackIcon =
-    fallback === "apple" ? (
-      <AppleIcon className={`size-3.5 shrink-0 fill-current text-white ${input.className ?? ""}`} />
-    ) : (
-      <FolderIcon
-        className={`size-3.5 shrink-0 text-muted-foreground/50 ${input.className ?? ""}`}
-      />
-    );
+  const src = useAssetUrl(input.environmentId, {
+    _tag: "project-favicon",
+    cwd: input.cwd,
+  });
 
   if (!src) {
-    return fallbackIcon;
+    return <ProjectFaviconFallback className={input.className} />;
   }
+
+  return <ProjectFaviconImage key={src} src={src} className={input.className} />;
+}
+
+function ProjectFaviconFallback({ className }: { readonly className?: string | undefined }) {
+  return <FolderIcon className={`size-3.5 shrink-0 text-muted-foreground/50 ${className ?? ""}`} />;
+}
+
+function ProjectFaviconImage({
+  src,
+  className,
+}: {
+  readonly src: string;
+  readonly className?: string | undefined;
+}) {
+  const [status, setStatus] = useState<"loading" | "loaded" | "error">(() =>
+    loadedProjectFaviconSrcs.has(src) ? "loaded" : "loading",
+  );
 
   return (
     <>
-      {status !== "loaded" ? fallbackIcon : null}
+      {status !== "loaded" ? <ProjectFaviconFallback className={className} /> : null}
       <img
         src={src}
         alt=""
-        className={`size-3.5 shrink-0 ${
-          source === "repository-avatar" ? "rounded-full object-cover" : "rounded-sm object-contain"
-        } ${status === "loaded" ? "" : "hidden"} ${input.className ?? ""}`}
+        className={`size-3.5 shrink-0 rounded-sm object-contain ${status === "loaded" ? "" : "hidden"} ${className ?? ""}`}
         onLoad={() => {
           loadedProjectFaviconSrcs.add(src);
           setStatus("loaded");

@@ -5,42 +5,40 @@ import {
   type ResolvedKeybindingsConfig,
   type ThreadId,
 } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { memo } from "react";
 import GitActionsControl from "../GitActionsControl";
 import { type DraftId } from "~/composerDraftStore";
-import { ChevronRightIcon, DiffIcon, PanelRightIcon } from "lucide-react";
-import { Badge } from "../ui/badge";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import ProjectScriptsControl, { type NewProjectScriptInput } from "../ProjectScriptsControl";
-import { Toggle } from "../ui/toggle";
+import ProjectScriptsControl, {
+  type NewProjectScriptInput,
+  type ProjectScriptActionResult,
+} from "../ProjectScriptsControl";
 import { SidebarTrigger } from "../ui/sidebar";
 import { OpenInPicker } from "./OpenInPicker";
-import { usePrimaryEnvironmentId } from "../../environments/primary";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { cn } from "~/lib/utils";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   draftId?: DraftId;
+  activeThreadTitle: string;
   activeProjectName: string | undefined;
-  activeBranchName: string | null;
-  isGitRepo: boolean;
   openInCwd: string | null;
-  activeProjectScripts: ProjectScript[] | undefined;
+  activeProjectScripts: ReadonlyArray<ProjectScript> | undefined;
   preferredScriptId: string | null;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
-  diffToggleShortcutLabel: string | null;
+  rightPanelOpen: boolean;
   gitCwd: string | null;
-  diffOpen: boolean;
-  workspaceSidebarOpen: boolean;
   onRunProjectScript: (script: ProjectScript) => void;
-  onAddProjectScript: (input: NewProjectScriptInput) => Promise<void>;
-  onUpdateProjectScript: (scriptId: string, input: NewProjectScriptInput) => Promise<void>;
-  onDeleteProjectScript: (scriptId: string) => Promise<void>;
-  onToggleDiff: () => void;
-  onToggleWorkspaceSidebar: () => void;
-  showUtilityToggles?: boolean;
+  onAddProjectScript: (input: NewProjectScriptInput) => Promise<ProjectScriptActionResult>;
+  onUpdateProjectScript: (
+    scriptId: string,
+    input: NewProjectScriptInput,
+  ) => Promise<ProjectScriptActionResult>;
+  onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
 }
 
 export function shouldShowOpenInPicker(input: {
@@ -59,25 +57,19 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   activeThreadId,
   draftId,
+  activeThreadTitle,
   activeProjectName,
-  activeBranchName,
-  isGitRepo,
   openInCwd,
   activeProjectScripts,
   preferredScriptId,
   keybindings,
   availableEditors,
-  diffToggleShortcutLabel,
+  rightPanelOpen,
   gitCwd,
-  diffOpen,
-  workspaceSidebarOpen,
   onRunProjectScript,
   onAddProjectScript,
   onUpdateProjectScript,
   onDeleteProjectScript,
-  onToggleDiff,
-  onToggleWorkspaceSidebar,
-  showUtilityToggles = true,
 }: ChatHeaderProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const showOpenInPicker = shouldShowOpenInPicker({
@@ -85,39 +77,31 @@ export const ChatHeader = memo(function ChatHeader({
     activeThreadEnvironmentId,
     primaryEnvironmentId,
   });
-  const activeBranchLabel = activeBranchName ?? "Current checkout";
-  const breadcrumbTitle = activeProjectName
-    ? `${activeProjectName} > ${activeBranchLabel}`
-    : "No project";
-
   return (
-    <div className="@container/header-actions flex min-w-0 flex-1 items-center gap-2">
+    <div className="@container/header-actions flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden sm:gap-3">
         <SidebarTrigger className="size-7 shrink-0 md:hidden" />
-        <div
-          className="flex min-w-0 items-center gap-1.5 overflow-hidden text-sm"
-          title={breadcrumbTitle}
-          aria-label={breadcrumbTitle}
-        >
-          <span className="min-w-0 truncate font-medium text-muted-foreground">
-            {activeProjectName ?? "No project"}
-          </span>
-          {activeProjectName ? (
-            <>
-              <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground/45" />
-              <span className="min-w-0 truncate font-medium text-foreground">
-                {activeBranchLabel}
-              </span>
-            </>
-          ) : null}
-        </div>
-        {activeProjectName && !isGitRepo && (
-          <Badge variant="outline" className="shrink-0 text-[10px] text-amber-700">
-            No Git
-          </Badge>
-        )}
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <h2
+                aria-label={activeThreadTitle}
+                className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+              >
+                {activeThreadTitle}
+              </h2>
+            }
+          />
+          <TooltipPopup side="top">{activeThreadTitle}</TooltipPopup>
+        </Tooltip>
       </div>
-      <div className="flex shrink-0 items-center justify-end gap-2 @3xl/header-actions:gap-3">
+      <div
+        data-chat-header-actions
+        className={cn(
+          "flex shrink-0 items-center justify-end gap-2 @3xl/header-actions:gap-3",
+          rightPanelOpen ? "pr-0" : "pr-16",
+        )}
+      >
         {activeProjectScripts && (
           <ProjectScriptsControl
             scripts={activeProjectScripts}
@@ -131,6 +115,7 @@ export const ChatHeader = memo(function ChatHeader({
         )}
         {showOpenInPicker && (
           <OpenInPicker
+            environmentId={activeThreadEnvironmentId}
             keybindings={keybindings}
             availableEditors={availableEditors}
             openInCwd={openInCwd}
@@ -143,56 +128,6 @@ export const ChatHeader = memo(function ChatHeader({
             {...(draftId ? { draftId } : {})}
           />
         )}
-        {showUtilityToggles ? (
-          <>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Toggle
-                    className="shrink-0"
-                    pressed={diffOpen}
-                    onPressedChange={onToggleDiff}
-                    aria-label="Toggle diff panel"
-                    variant="outline"
-                    size="xs"
-                    disabled={!isGitRepo && !diffOpen}
-                  >
-                    <DiffIcon className="size-3" />
-                  </Toggle>
-                }
-              />
-              <TooltipPopup side="bottom">
-                {!isGitRepo && !diffOpen
-                  ? "Diff panel is unavailable because this project is not a git repository."
-                  : diffToggleShortcutLabel
-                    ? `Toggle diff panel (${diffToggleShortcutLabel})`
-                    : "Toggle diff panel"}
-              </TooltipPopup>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Toggle
-                    className="shrink-0"
-                    pressed={workspaceSidebarOpen}
-                    onPressedChange={onToggleWorkspaceSidebar}
-                    aria-label="Toggle workspace sidebar"
-                    variant="outline"
-                    size="xs"
-                    disabled={!activeProjectName}
-                  >
-                    <PanelRightIcon className="size-3" />
-                  </Toggle>
-                }
-              />
-              <TooltipPopup side="bottom">
-                {!activeProjectName
-                  ? "Workspace sidebar is unavailable until this thread has an active project."
-                  : "Toggle workspace sidebar"}
-              </TooltipPopup>
-            </Tooltip>
-          </>
-        ) : null}
       </div>
     </div>
   );

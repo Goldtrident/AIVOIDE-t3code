@@ -6,14 +6,15 @@
  * single effect-style text line in a thread-scoped file. Failures are
  * downgraded to warnings so provider runtime behavior is unaffected.
  */
-import fs from "node:fs";
-import path from "node:path";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
 import type { ThreadId } from "@t3tools/contracts";
 import { RotatingFileSink } from "@t3tools/shared/logging";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Logger from "effect/Logger";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
@@ -24,6 +25,7 @@ const DEFAULT_MAX_FILES = 10;
 const DEFAULT_BATCH_WINDOW_MS = 200;
 const GLOBAL_THREAD_SEGMENT = "_global";
 const LOG_SCOPE = "provider-observability";
+const encodeUnknownJsonString = Schema.encodeUnknownEffect(Schema.UnknownFromJsonString);
 
 export type EventNdjsonStream = "native" | "canonical" | "orchestration";
 
@@ -87,26 +89,13 @@ function resolveStreamLabel(stream: EventNdjsonStream): string {
 const toLogMessage = Effect.fn("toLogMessage")(function* (
   event: unknown,
 ): Effect.fn.Return<string | undefined> {
-  const serialized = yield* Effect.sync(() => {
-    try {
-      return { ok: true as const, value: JSON.stringify(event) };
-    } catch (error) {
-      return { ok: false as const, error };
-    }
-  });
-
-  if (!serialized.ok) {
-    yield* logWarning("failed to serialize provider event log record", {
-      error: serialized.error,
-    });
-    return undefined;
-  }
-
-  if (typeof serialized.value !== "string") {
-    return undefined;
-  }
-
-  return serialized.value;
+  return yield* encodeUnknownJsonString(event).pipe(
+    Effect.catch((error) =>
+      logWarning("failed to serialize provider event log record", { error }).pipe(
+        Effect.as(undefined),
+      ),
+    ),
+  );
 });
 
 const makeThreadWriter = Effect.fn("makeThreadWriter")(function* (input: {
@@ -189,7 +178,7 @@ export const makeEventNdjsonLogger = Effect.fn("makeEventNdjsonLogger")(function
 
   const directoryReady = yield* Effect.sync(() => {
     try {
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      NodeFS.mkdirSync(NodePath.dirname(filePath), { recursive: true });
       return true;
     } catch (error) {
       return { ok: false as const, error };
@@ -222,7 +211,7 @@ export const makeEventNdjsonLogger = Effect.fn("makeEventNdjsonLogger")(function
       }
 
       return makeThreadWriter({
-        filePath: path.join(path.dirname(filePath), `${threadSegment}.log`),
+        filePath: NodePath.join(NodePath.dirname(filePath), `${threadSegment}.log`),
         maxBytes,
         maxFiles,
         batchWindowMs,
