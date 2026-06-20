@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import { beforeEach, vi } from "vitest";
+import { beforeEach, vi } from "vite-plus/test";
 
 const { autoUpdaterMock } = vi.hoisted(() => ({
   autoUpdaterMock: {
@@ -73,6 +73,7 @@ describe("ElectronUpdater", () => {
         const error = Cause.squash(exit.cause);
         assert.instanceOf(error, ElectronUpdater.ElectronUpdaterCheckForUpdatesError);
         assert.equal(error.cause, cause);
+        assert.equal(error.message, "Electron updater failed to check for updates.");
       }
     }).pipe(Effect.provide(ElectronUpdater.layer)),
   );
